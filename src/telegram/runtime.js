@@ -41,12 +41,27 @@ async function stopTenantBot(tenant) {
   tenant.log.info('Bot stopped');
 }
 
+// لو البوت ما اشتغلش بسبب مشكلة شبكة مؤقتة وقت التشغيل، نعيد المحاولة لوحدنا (15ث، 30ث، ... لحد 5 دقايق)
+const retries = new Map();
+function scheduleRetry(tenant, err, attempt = 1) {
+  if (err?.response?.statusCode === 401 || /401|Unauthorized/.test(err?.message || '')) return; // التوكن نفسه بايظ
+  clearTimeout(retries.get(tenant.id));
+  const delay = Math.min(15000 * 2 ** (attempt - 1), 5 * 60000);
+  tenant.log.info(`Retrying bot start in ${Math.round(delay / 1000)}s (attempt ${attempt})`);
+  retries.set(tenant.id, setTimeout(async () => {
+    retries.delete(tenant.id);
+    const t = registry.get(tenant.id);
+    if (!t || !t.active || t.bot) return;
+    try { await startTenantBot(t); } catch (e) { t.log.error('Retry failed', e); scheduleRetry(t, e, attempt + 1); }
+  }, delay));
+}
+
 async function startAll() {
   const tenants = registry.loadAll();
   let ok = 0;
   for (const t of tenants) {
     if (!t.active) continue;
-    try { await startTenantBot(t); ok++; } catch (err) { t.log.error('Failed to start bot', err); }
+    try { await startTenantBot(t); ok++; } catch (err) { t.log.error('Failed to start bot', err); scheduleRetry(t, err); }
     await new Promise(r => setTimeout(r, 300));
   }
   logger.success(`Tenant bots online: ${ok}/${tenants.filter(t => t.active).length}`);
