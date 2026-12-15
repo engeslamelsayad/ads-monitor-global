@@ -510,8 +510,8 @@ router.get('/rules', wrap((req) => {
     f.count++; f.last = Math.max(f.last, a.sent_at);
   }
   return {
-    rules: t.rules.map(r => ({ ...r, conditionText: rules.describeCondition(r), actionText: rules.describeAction(r), fires: fires[r.id] || { count: 0, last: 0 } })),
-    conditions: rules.CONDITIONS, actions: rules.ACTIONS, maxAutoUp: rules.MAX_AUTO_UP,
+    rules: t.rules.map(r => ({ ...r, conditionText: rules.describeCondition(r), actionText: rules.describeAction(r), modeText: rules.describeMode(r), fires: fires[r.id] || { count: 0, last: 0 } })),
+    conditions: rules.CONDITIONS, actions: rules.ACTIONS, outside: rules.OUTSIDE, templates: rules.TEMPLATES, templateGroups: rules.TEMPLATE_GROUPS, maxAutoUp: rules.MAX_AUTO_UP, tz: t.tz,
     products: t.products.map(p => p.name)
   };
 }));

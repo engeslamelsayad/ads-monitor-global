@@ -110,7 +110,7 @@ function register(tenant) {
     const R = require('../core/rules');
     const list = tenant.rules;
     if (!list.length) return reply(msg, '📐 مفيش قواعد تلقائية لسه.\nاعملها من الداشبورد (تبويب القواعد): /dashboard\n\nمثال: لو CPP فوق 130% لمدة يومين، قلل الميزانية 30% وبلغني.');
-    return reply(msg, `📐 القواعد التلقائية\n\n${list.map(r => `${r.enabled ? '🟢' : '⚪'} ${r.name}\n   ${r.product ? r.product : 'كل المنتجات'}: لو ${R.describeCondition(r)}\n   ${R.describeAction(r)} — ${r.action === 'notify' ? 'إشعار' : r.mode === 'auto' ? 'تلقائي' : 'بتأكيد منك'}`).join('\n\n')}\n\nالتعديل من الداشبورد: /dashboard`);
+    return reply(msg, `📐 القواعد التلقائية\n\n${list.map(r => `${r.enabled ? '🟢' : '⚪'} ${r.name}\n   ${r.product ? r.product : 'كل المنتجات'}: لو ${R.describeCondition(r)}\n   ${R.describeAction(r)}\n   ${R.describeMode(r)}`).join('\n\n')}\n\nالتعديل من الداشبورد: /dashboard`);
   });
 
   on(/^\/product (.+)/, (msg, m) => alerts.sendProductReport(tenant, msg.chat.id, m[1].trim(), 3));

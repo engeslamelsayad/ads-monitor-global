@@ -570,36 +570,56 @@ async function viewDecisions(main) {
 }
 
 // ==================== القواعد التلقائية ====================
-const RULE_TEMPLATES = [
-  { name: 'CPP عالي يومين', condition: 'cpp_above', threshold: 130, days: 2, action: 'budget_down', pct: 30, mode: 'confirm' },
-  { name: 'صرف من غير مبيعات', condition: 'spend_no_sales', threshold: 200, days: 1, action: 'pause', mode: 'confirm' },
-  { name: 'فرصة Scale 3 أيام', condition: 'cpp_below', threshold: 70, days: 3, action: 'budget_up', pct: 20, mode: 'confirm' }
-];
+function templateGallery(m, open) {
+  const have = new Set(m.rules.map(r => r.name));
+  const groups = Object.entries(m.templateGroups);
+  return `<details class="tpl-box" ${open ? 'open' : ''}>
+    <summary><b>قوالب جاهزة</b> <span class="muted small">— اختار واحد وعدّل عليه قبل ما تحفظ</span></summary>
+    ${groups.map(([g, title]) => `<div class="tpl-group"><h3>${esc(title)}</h3><div class="tpl-grid">${m.templates.map((t, i) => t.group !== g ? '' : `
+      <button type="button" class="tpl ${have.has(t.name) ? 'added' : ''}" data-action="rule-tpl" data-i="${i}">
+        <span class="tpl-name">${esc(t.name)}${have.has(t.name) ? ' <span class="badge good">مضافة</span>' : ''}</span>
+        <span class="tpl-desc">${esc(t.desc)}</span>
+        <span class="tpl-mode">${t.action === 'notify' ? 'إشعار بس' : t.mode === 'auto' ? (t.autoFrom ? `تلقائي <bdi class="num">${t.autoFrom}–${t.autoTo}</bdi>` : 'تلقائي') : 'بتأكيدك'}</span>
+      </button>`).join('')}</div></div>`).join('')}
+  </details>`;
+}
+
 async function viewRules(main) {
   const r = await api('/rules');
   state.rulesMeta = r;
   main.innerHTML = `
     <section>
       <div class="sec-head"><h2>القواعد التلقائية</h2><span class="muted small num">${r.rules.length}</span><span class="spacer"></span>
-        <button class="btn primary sm" data-action="rule-new">قاعدة جديدة</button></div>
+        <button class="btn primary sm" data-action="rule-new">قاعدة من الصفر</button></div>
       <div id="rule-form"></div>
-      <div class="panel">${r.rules.length ? `<ul class="log rules">${r.rules.map(x => `<li class="${x.enabled ? '' : 'dim'}">
+      ${r.rules.length ? `<div class="panel"><ul class="log rules">${r.rules.map(x => `<li class="${x.enabled ? '' : 'dim'}">
         <span class="when"><label class="switch"><input type="checkbox" data-rule-toggle="${esc(x.id)}" ${x.enabled ? 'checked' : ''} aria-label="تشغيل"><span></span></label></span>
         <span class="oc-body"><b>${bdi(x.name)}</b>
           <span>لو ${esc(x.conditionText)} ${x.product ? `في ${bdi(x.product)}` : 'في أي منتج'}، ساعتها ${esc(x.actionText)}</span>
-          <span class="muted small">${x.action === 'notify' ? 'إشعار بس' : x.mode === 'auto' ? '<span class="badge warn">تلقائي</span> بينفذ ويبلغك' : 'بيسألك على Telegram قبل التنفيذ'} — مرة كل <span class="num">${x.cooldownHours}</span> ساعة بالكتير لنفس الـ Ad Set${x.fires.count ? ` — اشتغلت <span class="num">${x.fires.count}</span> مرة، آخرها ${relTime(x.fires.last)}` : ''}</span></span>
+          <span class="muted small">${x.mode === 'auto' && x.action !== 'notify' ? '<span class="badge warn">تلقائي</span> ' : ''}${esc(x.modeText)} — مرة كل <span class="num">${x.cooldownHours}</span> ساعة بالكتير لنفس الـ Ad Set${x.fires.count ? ` — اشتغلت <span class="num">${x.fires.count}</span> مرة، آخرها ${relTime(x.fires.last)}` : ''}</span></span>
         <span class="row-actions"><button class="btn sm ghost" data-action="rule-edit" data-id="${esc(x.id)}">تعديل</button><button class="btn sm ghost danger" data-action="rule-del" data-id="${esc(x.id)}">حذف</button></span>
-      </li>`).join('')}</ul>` : `<div class="empty"><p>مفيش قواعد لسه.</p><p class="muted">ابدأ بقالب:</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${RULE_TEMPLATES.map((t, i) => `<button class="btn sm" data-action="rule-tpl" data-i="${i}">${esc(t.name)}</button>`).join('')}</div></div>`}</div>
-      <p class="muted small">القواعد بتتراجع مع كل فحص دوري على الـ Ad Sets الشغالة النهارده. الأيام المتتالية بتشمل النهارده لحد وقت الفحص.</p>
+      </li>`).join('')}</ul></div>` : ''}
+      <div class="panel pad" style="margin-top:12px">${templateGallery(r, !r.rules.length)}</div>
+      <p class="muted small">القواعد بتتراجع مع كل فحص دوري على الـ Ad Sets الشغالة النهارده. الأيام المتتالية بتشمل النهارده لحد وقت الفحص. الأوقات بتوقيت <bdi>${esc(r.tz)}</bdi>.</p>
     </section>`;
+}
+
+function syncRuleForm(form) {
+  const f = form.elements;
+  const act = f.action.value, auto = f.mode.value === 'auto' && act !== 'notify';
+  form.querySelector('[data-pct-wrap]').hidden = !['budget_down', 'budget_up'].includes(act);
+  form.querySelector('[data-mode-wrap]').hidden = act === 'notify';
+  form.querySelector('[data-hours-wrap]').hidden = !auto;
+  form.querySelector('[data-hours-range]').hidden = !(auto && f.hours.value === 'window');
 }
 
 function ruleForm(rule = {}) {
   const m = state.rulesMeta;
-  const r = { condition: 'cpp_above', threshold: 130, days: 2, action: 'budget_down', pct: 30, mode: 'confirm', cooldownHours: 24, enabled: true, ...rule };
+  const r = { condition: 'cpp_above', threshold: 130, days: 2, action: 'budget_down', pct: 30, mode: 'confirm', cooldownHours: 24, enabled: true, outside: 'confirm', ...rule };
   state.editingRule = r.id || null;
   const box = document.getElementById('rule-form');
   box.innerHTML = `<form class="panel pad rule-form" data-form="rule" style="margin-bottom:12px">
+    ${rule.desc ? `<p class="small" style="margin:0 0 10px">${esc(rule.desc)}</p>` : ''}
     <div class="sentence">
       <span>لو</span>
       <select class="input" name="condition" data-rule-cond>${Object.entries(m.conditions).map(([k, c]) => `<option value="${k}" ${r.condition === k ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>
@@ -610,18 +630,31 @@ function ruleForm(rule = {}) {
     </div>
     <div class="sentence">
       <span>ساعتها</span>
-      <select class="input" name="action" data-rule-act>${Object.entries(m.actions).map(([k, l]) => `<option value="${k}" ${r.action === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-      <span data-pct-wrap ${['budget_down', 'budget_up'].includes(r.action) ? '' : 'hidden'}><input class="input num" name="pct" type="number" min="5" max="200" value="${esc(r.pct ?? 20)}" style="width:70px" aria-label="نسبة الميزانية">%</span>
-      <span data-mode-wrap ${r.action === 'notify' ? 'hidden' : ''}><select class="input" name="mode"><option value="confirm" ${r.mode !== 'auto' ? 'selected' : ''}>بتأكيد مني على Telegram</option><option value="auto" ${r.mode === 'auto' ? 'selected' : ''}>تلقائي وبلغني</option></select></span>
+      <select class="input" name="action" data-rule-sync>${Object.entries(m.actions).map(([k, l]) => `<option value="${k}" ${r.action === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <span data-pct-wrap><input class="input num" name="pct" type="number" min="5" max="200" value="${esc(r.pct ?? 20)}" style="width:70px" aria-label="نسبة الميزانية">%</span>
+      <span data-mode-wrap><select class="input" name="mode" data-rule-sync><option value="confirm" ${r.mode !== 'auto' ? 'selected' : ''}>بتأكيد مني على Telegram</option><option value="auto" ${r.mode === 'auto' ? 'selected' : ''}>تلقائي وبلغني</option></select></span>
+    </div>
+    <div class="sentence hours" data-hours-wrap>
+      <span>التنفيذ التلقائي</span>
+      <select class="input" name="hours" data-rule-sync><option value="always" ${r.autoFrom ? '' : 'selected'}>طول اليوم</option><option value="window" ${r.autoFrom ? 'selected' : ''}>في ساعات محددة بس</option></select>
+      <span data-hours-range>
+        من <input class="input num" type="time" name="autoFrom" value="${esc(r.autoFrom || '00:00')}" aria-label="من">
+        لـ <input class="input num" type="time" name="autoTo" value="${esc(r.autoTo || '07:00')}" aria-label="إلى">
+        ، وبرا الوقت ده
+        <select class="input" name="outside">${Object.entries(m.outside).map(([k, l]) => `<option value="${k}" ${r.outside === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      </span>
     </div>
     <div class="sentence muted small">
       <span>الاسم</span><input class="input" name="name" value="${esc(r.name || '')}" maxlength="60" placeholder="اختياري">
       <span>ومتتكررش على نفس الـ Ad Set قبل</span><input class="input num" name="cooldownHours" type="number" min="1" max="168" value="${esc(r.cooldownHours)}" style="width:70px" aria-label="ساعات"><span>ساعة</span>
     </div>
-    <p class="muted small" style="margin:6px 0 0">الرفع التلقائي أقصاه <span class="num">${m.maxAutoUp}%</span> في المرة. الإيقاف التلقائي بيوقف من غير ما يسألك — استخدمه بحذر.</p>
+    <p class="muted small" style="margin:6px 0 0">مثال: ميديا باير شغال بالنهار؟ خلي التنفيذ التلقائي من <bdi class="num">00:00</bdi> لـ <bdi class="num">07:00</bdi>، وبرا الوقت ده البوت يسأل الفريق. الرفع التلقائي أقصاه <span class="num">${m.maxAutoUp}%</span> في المرة.</p>
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" type="submit">${r.id ? 'حفظ' : 'إضافة القاعدة'}</button><button class="btn ghost" type="button" data-action="rule-cancel">إلغاء</button></div>
   </form>`;
-  box.querySelector('select[name="condition"]').focus();
+  const form = box.querySelector('form');
+  syncRuleForm(form);
+  box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  form.elements.condition.focus({ preventScroll: true });
 }
 
 // ==================== المنتجات ====================
@@ -902,7 +935,7 @@ document.addEventListener('click', async (e) => {
       return renderTab();
     }
     case 'rule-new': return ruleForm();
-    case 'rule-tpl': return ruleForm({ ...RULE_TEMPLATES[parseInt(el.dataset.i)] });
+    case 'rule-tpl': { const { group, ...tpl } = state.rulesMeta.templates[parseInt(el.dataset.i)]; return ruleForm(tpl); }
     case 'rule-edit': return ruleForm(state.rulesMeta.rules.find(x => x.id === id));
     case 'rule-cancel': document.getElementById('rule-form').innerHTML = ''; return;
     case 'rule-del': {
@@ -1061,10 +1094,7 @@ document.addEventListener('change', async (e) => {
     t.form.querySelector('[data-days-wrap]').hidden = !c.daysAllowed;
     t.form.threshold.value = { cpp_above: 130, cpp_below: 70, spend_no_sales: 200 }[t.value];
   }
-  if (t.matches('[data-rule-act]')) {
-    t.form.querySelector('[data-pct-wrap]').hidden = !['budget_down', 'budget_up'].includes(t.value);
-    t.form.querySelector('[data-mode-wrap]').hidden = t.value === 'notify';
-  }
+  if (t.matches('[data-rule-sync]')) syncRuleForm(t.form);
   if (t.matches('[data-rule-toggle]')) {
     const x = state.rulesMeta.rules.find(r => r.id === t.dataset.ruleToggle);
     try { await api(`/rules/${encodeURIComponent(x.id)}`, { method: 'PUT', body: { ...x, enabled: t.checked } }); toast(t.checked ? 'القاعدة اشتغلت' : 'القاعدة اتوقفت'); renderTab(); }
@@ -1100,6 +1130,8 @@ document.addEventListener('submit', async (e) => {
   if (form.dataset.form === 'rule') {
     const fd = Object.fromEntries(new FormData(form));
     const body = { ...fd, product: fd.product || null };
+    if (fd.hours !== 'window' || fd.mode !== 'auto') { body.autoFrom = null; body.autoTo = null; }
+    delete body.hours;
     const id = state.editingRule;
     const r = await run(btn, () => api(id ? `/rules/${encodeURIComponent(id)}` : '/rules', { method: id ? 'PUT' : 'POST', body }));
     if (r) { toast(id ? 'اتحفظت' : 'القاعدة اتضافت وهتشتغل من الفحص الجاي'); state.editingRule = null; renderTab(); }

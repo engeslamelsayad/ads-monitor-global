@@ -367,6 +367,31 @@ const ok = (name) => { passed++; console.log('✅', name); };
     assert.strictEqual((await req('PUT', `/api/rules/${rl.json.rules[0].id}`, { cookie, body: { ...rl.json.rules[0], enabled: false } })).json.rule.enabled, false);
     assert.strictEqual((await req('DELETE', `/api/rules/${rl.json.rules[1].id}`, { cookie })).status, 200);
 
+    // ساعات التنفيذ التلقائي: برا النافذة يتحول لتأكيد، أو يستنى من غير cooldown
+    for (const tp of rules.TEMPLATES) rules.validateRule(t, tp);
+    assert(rules.inWindow('01:30', '00:00', '07:00') && !rules.inWindow('09:00', '00:00', '07:00'));
+    assert(rules.inWindow('23:30', '22:00', '07:00') && !rules.inWindow('07:00', '22:00', '07:00'));
+    assert.throws(() => rules.validateRule(t, { condition: 'cpp_above', threshold: 120, action: 'pause', mode: 'auto', autoFrom: '25:00', autoTo: '07:00' }), /00:00/);
+    const night = rules.validateRule(t, { condition: 'cpp_above', threshold: 120, days: 1, action: 'budget_down', pct: 20, mode: 'auto', autoFrom: '00:00', autoTo: '07:00', outside: 'confirm' });
+    assert(rules.describeMode(night).includes('00:00'));
+    assert.strictEqual(rules.validateRule(t, { ...night, id: undefined, mode: 'confirm' }).autoFrom, null, 'hours only for auto');
+    const atT = (hhmm) => require('date-fns-tz').fromZonedTime(`${t.today()}T${hhmm}:00`, t.tz).getTime();
+    t.saveRules([night]);
+    seed('n1', t.today(), 300, 1);
+    const nItem = { ...item, adsetKey: 'n1', adset: { id: 'n1', name: 'n1 adset', dailyBudget: 300 } };
+    notified.length = 0;
+    const actsBefore = t.recentActions(1000).length;
+    assert.strictEqual((await rules.evaluate(t, [nItem], { now: atT('10:00') })).fired, 1);
+    assert.strictEqual(t.recentActions(1000).length, actsBefore, 'outside window: not executed');
+    assert(notified.some(([, txt]) => txt.includes('برا ساعات التنفيذ التلقائي')));
+    t.saveRules([{ ...night, id: 'rskip', outside: 'skip' }]);
+    seed('n2', t.today(), 300, 1);
+    const sItem = { ...item, adsetKey: 'n2', adset: { id: 'n2', name: 'n2 adset', dailyBudget: 300 } };
+    assert.strictEqual((await rules.evaluate(t, [sItem], { now: atT('10:00') })).fired, 0, 'skip outside window');
+    assert.strictEqual((await rules.evaluate(t, [sItem], { now: atT('02:00') })).fired, 1, 'fires once the window opens');
+    assert(t.recentActions(3).some(a => a.via === 'rule' && a.adsetId === 'n2'), 'executed inside window');
+    t.saveRules([]);
+
     // جماعي: إشعار واحد
     notified.length = 0;
     const bulk = await req('POST', '/api/adsets/bulk', { cookie, body: { ids: ['a1', 'o1', 'nope'], op: 'budget', pct: -20 } });
@@ -385,7 +410,7 @@ const ok = (name) => { passed++; console.log('✅', name); };
     assert.strictEqual((await req('PUT', '/api/settings', { cookie, body: { values: { interval: 20 } } })).status, 400);
     assert.strictEqual((await req('PUT', '/api/settings', { cookie, body: { values: { interval: 60 } } })).status, 200);
     assert.strictEqual(t.settings.intervalMinutes, 60);
-    ok('decisions before/after + notify once, rules (auto/confirm/cooldown/consecutive), bulk, trend, compare, interval');
+    ok('decisions before/after + notify once, rules (auto/confirm/cooldown/consecutive/hours window/templates), bulk, trend, compare, interval');
   }
   srv.close();
   ok('dashboard API: magic link single-use, CSRF, permissions, products, settings, budget action + team notify, admin switch');
